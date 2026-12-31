@@ -22,7 +22,12 @@ function Read-Manifest([string]$folder) {
 }
 
 $kode = 0
+# Jadwal dan penghubung Chrome bisa berjalan bersamaan; satu per satu saja.
+$kunci = New-Object Threading.Mutex($false, 'Local\InjectorTerminUpdate')
+$dapat = $false
 try {
+  try { $dapat = $kunci.WaitOne(60000) } catch [Threading.AbandonedMutexException] { $dapat = $true }
+  if (-not $dapat) { throw 'Update lain masih berjalan.' }
   $kini = [version](Read-Manifest $tujuan).version
   New-Item -ItemType Directory -Path $temp | Out-Null
 
@@ -59,13 +64,16 @@ try {
   Get-ChildItem -LiteralPath $baru | Where-Object { $_.Name -ne 'manifest.json' } |
     ForEach-Object { Copy-Item -LiteralPath $_.FullName -Destination $tujuan -Recurse -Force }
   Copy-Item -LiteralPath $m.FullName -Destination $tujuan -Force
-  $skrip = Join-Path $m.Directory.Parent.FullName 'perbarui.ps1'
-  if (Test-Path -LiteralPath $skrip) { Copy-Item -LiteralPath $skrip -Destination $akar -Force }
+  foreach ($n in 'perbarui.ps1', 'penghubung.ps1') {
+    $skrip = Join-Path $m.Directory.Parent.FullName $n
+    if (Test-Path -LiteralPath $skrip) { Copy-Item -LiteralPath $skrip -Destination $akar -Force }
+  }
   Write-Log "Diperbarui dari $kini ke $versi."
 } catch {
   Write-Log "GAGAL: $($_.Exception.Message)"
   $kode = 1
 } finally {
+  if ($dapat) { $kunci.ReleaseMutex() }
   if (Test-Path -LiteralPath $temp) { Remove-Item -LiteralPath $temp -Recurse -Force }
 }
 exit $kode

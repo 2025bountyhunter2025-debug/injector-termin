@@ -351,6 +351,8 @@
     if (!chrome.runtime?.id) {
       if (sibuk) return;
       clearInterval(pemantau);
+      // Di halaman detail tidak ada isian yang bisa hilang, jadi langsung dimuat ulang.
+      if (halaman().jenis === 'detail') return location.reload();
       isi.querySelectorAll('input,button').forEach((e) => { e.disabled = true; });
       isi.insertAdjacentHTML('afterbegin', kotak('in', '<b>Ekstensi baru saja diperbarui.</b> Simpan dulu isian INAPROC yang belum tersimpan, lalu muat ulang halaman ini (F5).'));
       return;
@@ -360,6 +362,7 @@
     if (k === terakhir || sibuk) return;
     if (h.jenis === 'termin' && !h.termin) return; // judul belum muncul
     terakhir = k;
+    if (h.jenis === 'detail') chrome.runtime.sendMessage('cek-update').catch(() => {});
     if (h.jenis === 'lain') return host.remove();
     if (!host.isConnected) document.documentElement.append(host);
     const masihSama = () => tanda(halaman()) === k;

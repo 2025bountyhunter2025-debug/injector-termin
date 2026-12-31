@@ -13,8 +13,8 @@ Folder hasil ekstrak boleh dihapus setelahnya. Mode pengembang harus tetap aktif
 1. Naikkan `version` di `extension/manifest.json`, misalnya `1.1.0` menjadi `1.1.1`. Tanpa ini PC lain tidak akan memperbarui diri.
 2. Unggah file yang berubah lewat **Add file > Upload files** dalam satu kali commit.
 
-Setiap PC mengecek tiap jam. Setelah file terunduh, ekstensi memuat ulang dirinya dalam sekitar 5 menit. Tab INAPROC yang sedang terbuka perlu dimuat ulang (F5).
+Setiap PC mengecek saat halaman Detail Persetujuan PPK dibuka, lalu ekstensi dan halaman itu dimuat ulang sendiri. Sebagai cadangan, ada juga pengecekan tiap jam. GitHub bisa menunda versi baru sampai sekitar 5 menit setelah diunggah.
 
 ## Mengecek atau mencopot
 - Riwayat update: `InjectorTermin\update.log` di folder pengguna.
-- Mencopot: hapus ekstensi di `chrome://extensions`, hapus tugas **InjectorTermin Update** di Task Scheduler, lalu hapus folder `InjectorTermin`.
+- Mencopot: hapus ekstensi di `chrome://extensions`, hapus tugas **InjectorTermin Update** di Task Scheduler, hapus kunci registry `HKCU\Software\Google\Chrome\NativeMessagingHosts\id.injektor.termin`, lalu hapus folder `InjectorTermin`.
