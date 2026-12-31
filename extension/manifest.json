@@ -1,0 +1,15 @@
+{
+  "manifest_version": 3,
+  "name": "Injector Termin INAPROC",
+  "version": "1.1.0",
+  "description": "Menyusun rancangan skema pembayaran per termin dan mengisinya ke formulir INAPROC setelah disetujui. Tidak pernah menekan Simpan.",
+  "permissions": ["storage", "alarms"],
+  "background": { "service_worker": "background.js" },
+  "content_scripts": [
+    {
+      "matches": ["https://katalog.inaproc.id/*"],
+      "js": ["core.js", "content.js"],
+      "run_at": "document_idle"
+    }
+  ]
+}
