@@ -53,16 +53,15 @@
 
     const teks = document.body.innerText;
     const n = Number((teks.match(/Jumlah Termin:\s*(\d+)\s*Termin/) || [])[1] || 0);
-    // Nomor pada label bisa salah ketik (mis. dua kali "Termin 5"), jadi yang dipakai urutannya.
-    const label = [...document.querySelectorAll('p')]
-      .map((p) => rapikan(p.textContent).match(/^Termin \d+\s*:\s*(.+)$/))
-      .filter(Boolean).map((m) => m[1]);
-    const periode = Array.from({ length: n }, (_, i) => label[i] || '');
+    const bagian = teks.match(/Jumlah Termin:[\s\S]*?(?=\n\s*(?:Alamat Pekerjaan|Penyelesaian Pekerjaan)|$)/);
+    const skema = C.bacaSkema(bagian ? bagian[0] : '', n);
 
     const s = teks.match(/Penyelesaian Pekerjaan\s+Tanggal\s*:?\s*(?:[A-Za-z]+,\s*)?(\d{1,2}) ([A-Za-z]+) (\d{4})/);
     const b = s ? C.bulanDari(s[2]) : -1;
     return {
-      orderId, items, periode,
+      orderId, items,
+      periode: skema.periode,
+      tanggalPesanan: skema.tanggal,
       selesai: b >= 0 ? C.iso(Number(s[3]), b, Number(s[1])) : '',
       totalHarga: C.parseAngka((teks.match(/Total Harga\s*Rp\s*([\d.,]+)/) || [])[1]),
     };
@@ -222,16 +221,19 @@
   const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
   const kotak = (kelas, html) => `<div class="k ${kelas}">${html}</div>`;
 
-  function tampilRancangan(r, usang) {
+  function tampilRancangan(r, diperbarui) {
     panel.classList.add('lebar');
     const T = r.periode.map((_, t) => t);
+    const tertulis = (r.tanggalPesanan || []).filter(Boolean).length;
+    let sumber = 'perkiraan akhir periode';
+    if (tertulis) sumber = tertulis === T.length ? 'dari skema pembayaran' : `${tertulis} dari skema pembayaran, lainnya perkiraan`;
     isi.innerHTML = `
       <div class="kecil">${T.length} termin, ${r.items.length} pekerjaan. Nominal sebelum pajak. Isi 0 bila pekerjaan tidak dicentang pada termin itu.</div>
-      ${usang ? kotak('no', 'Isi pesanan berubah sejak rancangan ini dibuat. Klik <b>Hitung ulang</b>.') : ''}
+      ${diperbarui ? kotak('in', 'Rancangan dihitung ulang karena data pesanan atau cara membacanya berubah. Periksa lagi, lalu setujui.') : ''}
       <table><thead><tr><th>Pekerjaan</th>${T.map((t) => `<th>Termin ${t + 1}<br><span class="kecil">${esc(r.periode[t] || '(periode tidak terbaca)')}</span></th>`).join('')}<th>Nilai kontrak</th></tr></thead>
       <tbody>${r.items.map((it, i) => `<tr><td>${esc(it.nama)}</td>${T.map((t) => `<td><input inputmode="numeric" data-i="${i}" data-t="${t}" aria-label="${esc(it.nama)} termin ${t + 1}" value="${C.rupiah(it.nominal[t]).slice(2)}"></td>`).join('')}<td>${C.rupiah(it.total)}</td></tr>`).join('')}</tbody>
       <tfoot><tr><td>Total per termin</td>${T.map((t) => `<td data-tot="${t}"></td>`).join('')}<td>${C.rupiah(C.jumlah(r.items.map((i) => i.total)))}</td></tr>
-      <tr><td>Tanggal penyelesaian</td>${T.map((t) => `<td><input type="date" data-tgl="${t}" aria-label="Tanggal termin ${t + 1}" value="${r.tanggal[t]}"></td>`).join('')}<td></td></tr></tfoot></table>
+      <tr><td>Tanggal penyelesaian<br><span class="kecil">${sumber}</span></td>${T.map((t) => `<td><input type="date" data-tgl="${t}" aria-label="Tanggal termin ${t + 1}" value="${r.tanggal[t]}"></td>`).join('')}<td></td></tr></tfoot></table>
       <label class="kecil" style="display:block;margin-top:10px">Pola detail pekerjaan ({kegiatan}, {nama}, {n}, {periode})
       <input class="tpl" value="${esc(r.template)}"></label>
       <div class="kecil contoh"></div><div class="cek"></div>
@@ -250,7 +252,7 @@
         (r.disetujui ? kotak('ok', '<b>Sudah disetujui.</b> Klik <b>Lengkapi Skema Pembayaran</b> di INAPROC, formulir akan terisi otomatis. Simpan tetap Anda klik sendiri.') : '');
       const b = isi.querySelector('.setuju');
       b.textContent = r.disetujui ? 'Batalkan persetujuan' : 'Setujui rancangan';
-      b.disabled = !r.disetujui && (salah.length > 0 || usang);
+      b.disabled = !r.disetujui && salah.length > 0;
     };
     const berubah = () => { r.disetujui = false; simpanRancangan(r); segarkan(); };
 
@@ -283,18 +285,22 @@
 
   async function halamanDetail(h, masihSama) {
     pesan(kotak('in', 'Membaca pesanan...'));
-    const lengkap = () => { const p = bacaPesanan(h.orderId); return p.items.length && p.periode.length ? p : null; };
-    const p = await sampai(lengkap, 10000);
-    if (!masihSama()) return;
+    // Data dianggap selesai dimuat bila dua pembacaan berurutan hasilnya sama.
+    let p = null;
+    for (let i = 0, lalu = ''; i < 20 && !p; i++) {
+      const baca = bacaPesanan(h.orderId);
+      const kini = baca.items.length && baca.periode.length && baca.totalHarga && baca.selesai ? C.sidik(baca) : '';
+      if (kini && kini === lalu) p = baca;
+      lalu = kini;
+      if (!p) await tunggu(500);
+      if (!masihSama()) return;
+    }
     if (!p) return pesan(kotak('in', 'Pesanan ini tidak memuat skema termin, atau Ringkasan Pesanan sedang disembunyikan. Buka bagian itu lalu muat ulang halaman.'));
-    await tunggu(500); // beri waktu daftar selesai dimuat
-    const akhir = lengkap() || p;
     const lama = await muatRancangan(h.orderId);
     if (!masihSama()) return;
-    const usang = !!lama && C.sidik(lama) !== C.sidik(akhir);
-    if (usang && lama.disetujui) { lama.disetujui = false; await simpanRancangan(lama); }
-    const r = lama || C.buatRancangan(akhir);
-    if (!lama) await simpanRancangan(r);
+    const usang = !!lama && C.sidik(lama) !== C.sidik(p);
+    const r = lama && !usang ? lama : C.buatRancangan(p);
+    if (r !== lama) await simpanRancangan(r);
     tampilRancangan(r, usang);
   }
 

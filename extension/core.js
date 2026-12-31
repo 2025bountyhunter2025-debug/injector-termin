@@ -56,6 +56,42 @@
     return hasil;
   }
 
+  // "01-03-2027" atau "1 Maret 2027" -> "2027-03-01"; tanggal yang tidak sah -> "".
+  function bacaTanggal(teks) {
+    const m = String(teks).match(/(\d{1,2})[-/. ]([A-Za-z]+|\d{1,2})[-/. ](\d{4})/);
+    if (!m) return '';
+    const d = Number(m[1]);
+    const b = /\d/.test(m[2]) ? Number(m[2]) - 1 : bulanDari(m[2]);
+    const y = Number(m[3]);
+    return b >= 0 && b < 12 && d >= 1 && d <= akhirBulan(y, b) ? iso(y, b, d) : '';
+  }
+
+  // Membaca teks bagian Skema Pembayaran. Nomor pada judul bisa salah ketik
+  // (mis. dua kali "Termin 5"), jadi yang dipakai urutannya.
+  function bacaSkema(teks, n) {
+    const blok = [];
+    for (const baris of String(teks).split('\n').map((s) => s.replace(/\s+/g, ' ').trim())) {
+      const judul = baris.match(/^Termin \d+\s*:\s*(.*)$/);
+      const catatan = baris.match(/^Catatan Termin \d+\s*:\s*(.*)$/);
+      const tanggal = baris.match(/^Tanggal Penyelesaian[^:]*:\s*(.*)$/);
+      const b = blok[blok.length - 1];
+      if (judul) blok.push({ judul: judul[1], catatan: '', tanggal: '' });
+      else if (b && catatan) b.catatan = catatan[1];
+      else if (b && tanggal) b.tanggal = bacaTanggal(tanggal[1]);
+    }
+    const kosong = (s) => !/[A-Za-z0-9]/.test(s); // INAPROC menulis "~" bila judul kosong
+    const isi = Array.from({ length: n }, (_, i) => blok[i] || { judul: '', catatan: '', tanggal: '' });
+    return {
+      periode: isi.map((b) => {
+        if (!kosong(b.judul)) return b.judul;
+        const kurung = b.catatan.match(/\(([^()]+)\)\s*$/);
+        if (kurung) return kurung[1].trim();
+        return kosong(b.catatan) ? '' : b.catatan;
+      }),
+      tanggal: isi.map((b) => b.tanggal),
+    };
+  }
+
   // Bagi rata dalam rupiah bulat; sisa pembulatan masuk ke termin terakhir.
   function bagiRata(total, n) {
     const dasar = Math.floor(total / n);
@@ -64,9 +100,10 @@
     return hasil;
   }
 
-  // pesanan: { orderId, items:[{nama,harga,qty,satuan,ppn}], periode:[..], selesai, totalHarga }
+  // pesanan: { orderId, items:[{nama,harga,qty,satuan,ppn}], periode:[..], tanggalPesanan:[..], selesai, totalHarga }
   function buatRancangan(pesanan) {
     const n = pesanan.periode.length;
+    const perkiraan = susunTanggal(pesanan.periode, pesanan.selesai);
     return {
       orderId: pesanan.orderId,
       items: pesanan.items.map((it) => {
@@ -74,7 +111,9 @@
         return { ...it, total, nominal: bagiRata(total, n) };
       }),
       periode: pesanan.periode,
-      tanggal: susunTanggal(pesanan.periode, pesanan.selesai),
+      // Tanggal yang tertulis di skema pembayaran selalu didahulukan.
+      tanggal: perkiraan.map((t, i) => pesanan.tanggalPesanan[i] || t),
+      tanggalPesanan: pesanan.tanggalPesanan,
       totalHarga: pesanan.totalHarga,
       template: TEMPLATE,
       disetujui: false,
@@ -129,11 +168,12 @@
 
   // Penanda isi pesanan, untuk mengetahui rancangan tersimpan sudah usang.
   function sidik(o) {
-    return JSON.stringify([o.items.map((i) => [i.nama, i.harga, i.qty]), o.periode, o.totalHarga]);
+    const tanggal = o.tanggalPesanan || o.periode.map(() => ''); // rancangan dari versi 1.1.0
+    return JSON.stringify([o.items.map((i) => [i.nama, i.harga, i.qty]), o.periode, o.totalHarga, tanggal]);
   }
 
   const api = {
-    parseAngka, rupiah, bulanDari, bulanTerakhir, susunTanggal, bagiRata, buatRancangan,
+    parseAngka, rupiah, bulanDari, bulanTerakhir, bacaTanggal, bacaSkema, susunTanggal, bagiRata, buatRancangan,
     detail, jumlah, totalTermin, perkiraanTotal, periksa, sidik, iso,
   };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
